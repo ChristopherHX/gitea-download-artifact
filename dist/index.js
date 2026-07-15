@@ -2038,12 +2038,12 @@ function exists(path) {
         }
     });
 }
-function streamExtract(url, directory) {
+function streamExtract(url, directory, token) {
     return __awaiter(this, void 0, void 0, function* () {
         let retryCount = 0;
         while (retryCount < 5) {
             try {
-                yield streamExtractExternal(url, directory);
+                yield streamExtractExternal(url, directory, token);
                 return;
             }
             catch (error) {
@@ -2056,10 +2056,21 @@ function streamExtract(url, directory) {
         throw new Error(`Artifact download failed after ${retryCount} retries.`);
     });
 }
-function streamExtractExternal(url, directory) {
+function streamExtractExternal(url, directory, token) {
     return __awaiter(this, void 0, void 0, function* () {
         const client = new httpClient.HttpClient((0, user_agent_1.getUserAgentString)());
-        const response = yield client.get(url);
+        // Send the token on the blob GET when the URL is on the same host as the
+        // server, for servers that require authentication to read artifacts. Without
+        // a token it is skipped, so unauthenticated reads still work.
+        const additionalHeaders = {};
+        try {
+            if (token && process.env.GITHUB_SERVER_URL &&
+                new URL(url).origin === new URL(process.env.GITHUB_SERVER_URL).origin) {
+                additionalHeaders.Authorization = `token ${token}`;
+            }
+        }
+        catch (e) { }
+        const response = yield client.get(url, additionalHeaders);
         if (response.message.statusCode !== 200) {
             throw new Error(`Unexpected HTTP response from blob storage: ${response.message.statusCode} ${response.message.statusMessage}`);
         }
@@ -2114,7 +2125,7 @@ function downloadArtifactPublic(artifactId, repositoryOwner, repositoryName, tok
         core.info(`Redirecting to blob download url: ${scrubQueryParameters(location)}`);
         try {
             core.info(`Starting download of artifact to: ${downloadPath}`);
-            yield streamExtract(location, downloadPath);
+            yield streamExtract(location, downloadPath, token);
             core.info(`Artifact download completed successfully.`);
         }
         catch (error) {
